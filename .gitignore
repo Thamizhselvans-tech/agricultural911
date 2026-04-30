@@ -1,0 +1,30 @@
+# Node.js
+**/node_modules/
+**/npm-debug.log*
+**/yarn-error.log*
+**/.env
+
+# Android
+**/android/app/build/
+**/android/.gradle/
+**/android/local.properties
+**/android/app/*.keystore
+**/android/app/*.jks
+
+# iOS
+**/ios/build/
+**/ios/Pods/
+**/ios/.bundle/
+**/*.xcworkspace
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Others
+.DS_Store
+*.log
+dist/
+build/
