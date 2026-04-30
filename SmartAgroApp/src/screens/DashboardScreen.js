@@ -25,6 +25,7 @@ import Animated, {
 import {SafeAreaView} from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {landAPI} from '../services/api';
 import {fetchWeather} from '../services/weatherService';
@@ -47,6 +48,21 @@ const DashboardScreen = ({navigation}) => {
   const [loading, setLoading] = useState(false);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [error, setError] = useState('');
+
+  // Load cached data on mount
+  useEffect(() => {
+    const loadCachedData = async () => {
+      try {
+        const cachedLand = await AsyncStorage.getItem('cached_land');
+        const cachedWeather = await AsyncStorage.getItem('cached_weather');
+        if (cachedLand) setLand(JSON.parse(cachedLand));
+        if (cachedWeather) setWeather(JSON.parse(cachedWeather));
+      } catch (e) {
+        console.log('Failed to load cached data');
+      }
+    };
+    loadCachedData();
+  }, []);
 
   const headerOpacity = useSharedValue(0);
   const headerTranslateY = useSharedValue(-20);
@@ -113,9 +129,14 @@ const DashboardScreen = ({navigation}) => {
       const res = await landAPI.getBySurvey(trimmed);
       if (res.success && res.data) {
         setLand(res.data);
+        await AsyncStorage.setItem('cached_land', JSON.stringify(res.data));
+        
         setWeatherLoading(true);
         const weatherRes = await fetchWeather(res.data.lat, res.data.lng);
-        if (weatherRes.success) setWeather(weatherRes.data);
+        if (weatherRes.success) {
+          setWeather(weatherRes.data);
+          await AsyncStorage.setItem('cached_weather', JSON.stringify(weatherRes.data));
+        }
         setWeatherLoading(false);
       } else {
         setError('No record found for this survey number.');

@@ -15,6 +15,7 @@ import {
 import {SafeAreaView} from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
 import { ThemeContext } from '../contexts/ThemeContext';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -79,7 +80,15 @@ const ExpensesScreen = () => {
     headerOpacity.value = withTiming(1, {duration: 600});
     headerY.value = withSpring(0, {damping: 18, stiffness: 150});
     cardScale.value = withSpring(1, {damping: 15, stiffness: 200});
-    fetchData();
+    
+    const initData = async () => {
+      try {
+        const cached = await AsyncStorage.getItem('cached_expenses');
+        if (cached) setExpenses(JSON.parse(cached));
+      } catch (e) {}
+      fetchData();
+    };
+    initData();
 
     // Real-time synchronization using WebSocket and MongoDB Change Streams
     socketService.subscribe('expenses', () => {
@@ -103,7 +112,10 @@ const ExpensesScreen = () => {
         expenseAPI.getAll(),
         expenseAPI.getSummary(),
       ]);
-      if (expRes.success) setExpenses(expRes.data || []);
+      if (expRes.success) {
+        setExpenses(expRes.data || []);
+        await AsyncStorage.setItem('cached_expenses', JSON.stringify(expRes.data || []));
+      }
       if (sumRes.success) setSummary(sumRes.data);
     } catch (err) {
       // Suppress alert for background polling

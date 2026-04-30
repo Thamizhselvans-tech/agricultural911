@@ -14,12 +14,20 @@ class SocketService {
     if (this.socket) return;
 
     this.socket = io(SOCKET_URL, {
-      transports: ['websocket'],
+      transports: ['websocket', 'polling'],
       autoConnect: true,
       reconnection: true,
-      reconnectionAttempts: 10,
-      reconnectionDelay: 1000,
+      reconnectionAttempts: 20,
+      reconnectionDelay: 2000,
     });
+
+    // Keep-alive ping to prevent Render from sleeping
+    setInterval(() => {
+      if (this.socket && this.socket.connected) {
+        this.socket.emit('ping');
+        console.log('[Socket] Keep-alive ping sent');
+      }
+    }, 120000); // Every 2 minutes
 
     this.socket.on('connect', () => {
       console.log('✅ Connected to Socket.IO server:', this.socket.id);

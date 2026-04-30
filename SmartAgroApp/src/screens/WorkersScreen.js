@@ -15,6 +15,7 @@ import {
 import {SafeAreaView} from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
 import { ThemeContext } from '../contexts/ThemeContext';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -54,7 +55,15 @@ const WorkersScreen = () => {
   useEffect(() => {
     headerScale.value = withSpring(1, {damping: 18, stiffness: 200});
     headerOpacity.value = withTiming(1, {duration: 500});
-    fetchData();
+    
+    const initData = async () => {
+      try {
+        const cached = await AsyncStorage.getItem('cached_workers');
+        if (cached) setWorkers(JSON.parse(cached));
+      } catch (e) {}
+      fetchData();
+    };
+    initData();
 
     // Real-time synchronization using WebSocket and MongoDB Change Streams
     socketService.subscribe('workers', () => {
@@ -74,8 +83,14 @@ const WorkersScreen = () => {
         workerAPI.getAll(),
         workerAPI.getSummary(),
       ]);
-      if (workersRes.success) setWorkers(workersRes.data || []);
-      if (summaryRes.success) setSummary(summaryRes.data);
+      if (workersRes.success) {
+        setWorkers(workersRes.data || []);
+        await AsyncStorage.setItem('cached_workers', JSON.stringify(workersRes.data || []));
+      }
+      if (summaryRes.success) {
+        setSummary(summaryRes.data);
+        await AsyncStorage.setItem('cached_summary', JSON.stringify(summaryRes.data || {}));
+      }
     } catch (err) {
       // Suppress alert for background polling
       console.log('Workers background fetch error:', err.message);

@@ -15,6 +15,7 @@ import {
 import {SafeAreaView} from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
 import { ThemeContext } from '../contexts/ThemeContext';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -67,7 +68,15 @@ const CropPlannerScreen = () => {
   useEffect(() => {
     headerOpacity.value = withTiming(1, {duration: 600});
     headerY.value = withSpring(0, {damping: 18, stiffness: 150});
-    fetchCrops();
+    
+    const initData = async () => {
+      try {
+        const cached = await AsyncStorage.getItem('cached_crops');
+        if (cached) setCrops(JSON.parse(cached));
+      } catch (e) {}
+      fetchCrops();
+    };
+    initData();
 
     // Real-time synchronization using WebSocket and MongoDB Change Streams
     socketService.subscribe('crops', () => {
@@ -84,10 +93,13 @@ const CropPlannerScreen = () => {
   const fetchCrops = async () => {
     try {
       const res = await cropAPI.getAll();
-      if (res.success) setCrops(res.data || []);
-    } catch (err) {
+      if (res.success) {
+        setCrops(res.data);
+        await AsyncStorage.setItem('cached_crops', JSON.stringify(res.data));
+      }
+    } catch (error) {
       // Suppress alert for background polling
-      console.log('CropPlanner background fetch error:', err.message);
+      console.log('CropPlanner background fetch error:', error.message);
     } finally {
       setLoading(false);
       setRefreshing(false);
