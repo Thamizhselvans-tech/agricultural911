@@ -2,7 +2,8 @@ import axios from 'axios';
 import { API_BASE_URL } from '@env';
 
 // Using Computer's LAN IP so physical phones can reach the Node.js backend
-const BASE_URL = API_BASE_URL || 'http://10.10.5.12:5000/api';
+const BASE_URL = API_BASE_URL || 'http://10.10.3.140:5000/api';
+
 
 const api = axios.create({
   baseURL: BASE_URL,
@@ -76,6 +77,10 @@ export const cropAPI = {
   update: (id, data) => api.put(`/crops/${id}`, data),
   updateScheduleItem: (cropId, scheduleId, data) =>
     api.patch(`/crops/${cropId}/schedule/${scheduleId}`, data),
+  uploadPhoto: (cropId, formData) =>
+    api.post(`/crops/${cropId}/upload-photo`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
   delete: id => api.delete(`/crops/${id}`),
   getSupportedCrops: () => api.get('/crops/supported'),
 };

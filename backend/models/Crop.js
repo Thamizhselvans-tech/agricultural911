@@ -60,6 +60,19 @@ const cropSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    dailyPhotos: [
+      {
+        date: { type: Date, default: Date.now },
+        imageData: { type: String }, // Base64 image data
+        analysis: {
+          virusDetected: { type: Boolean, default: false },
+          diseaseName: { type: String },
+          confidence: { type: Number },
+          suggestion: { type: String },
+        },
+      },
+    ],
+
   },
   {
     timestamps: true,

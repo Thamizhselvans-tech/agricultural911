@@ -1,5 +1,7 @@
 const Crop = require('../models/Crop');
 const { generateCropSchedule, getSupportedCrops } = require('../utils/cropScheduler');
+const { analyzeImage } = require('../utils/analysisService');
+
 
 // GET /api/crops
 exports.getAllCrops = async (req, res) => {
@@ -102,3 +104,53 @@ exports.deleteCrop = async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+
+const fs = require('fs');
+
+// POST /api/crops/:id/upload-photo
+exports.uploadCropPhoto = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!req.file) return res.status(400).json({ success: false, message: 'No photo uploaded' });
+
+    // Read file and convert to Base64
+    const imageBuffer = fs.readFileSync(req.file.path);
+    const base64Image = `data:${req.file.mimetype};base64,${imageBuffer.toString('base64')}`;
+    
+    // Perform mock AI analysis
+    const analysisResult = await analyzeImage(req.file.path);
+
+    const updatedCrop = await Crop.findByIdAndUpdate(
+      id,
+      {
+        $push: {
+          dailyPhotos: {
+            imageData: base64Image,
+            analysis: {
+              virusDetected: analysisResult.virusDetected,
+              diseaseName: analysisResult.name,
+              confidence: analysisResult.confidence,
+              suggestion: analysisResult.suggestion,
+            },
+          },
+        },
+      },
+      { new: true }
+    );
+
+    // Delete the file after storing in DB
+    fs.unlinkSync(req.file.path);
+
+    if (!updatedCrop) return res.status(404).json({ success: false, message: 'Crop plan not found' });
+
+    res.json({
+      success: true,
+      message: 'Photo uploaded and stored in MongoDB successfully',
+      data: updatedCrop.dailyPhotos[updatedCrop.dailyPhotos.length - 1],
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+

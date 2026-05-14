@@ -1,6 +1,6 @@
 @echo off
 echo =======================================================
-echo Building Offline React Native APK (Debug & Release)
+echo Building Offline React Native APK (Debug ^& Release)
 echo =======================================================
 
 echo.

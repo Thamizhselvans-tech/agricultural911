@@ -11,7 +11,10 @@ import {
   FlatList,
   ActivityIndicator,
   RefreshControl,
+  Image,
 } from 'react-native';
+import { launchImageLibrary, launchCamera } from 'react-native-image-picker';
+
 import {SafeAreaView} from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
 import { ThemeContext } from '../contexts/ThemeContext';
@@ -61,6 +64,10 @@ const CropPlannerScreen = () => {
     notes: '',
   });
   const [errors, setErrors] = useState({});
+  const [uploading, setUploading] = useState(false);
+  const [uploadDay, setUploadDay] = useState(1);
+
+
 
   const headerOpacity = useSharedValue(0);
   const headerY = useSharedValue(-20);
@@ -96,15 +103,21 @@ const CropPlannerScreen = () => {
       if (res.success) {
         setCrops(res.data);
         await AsyncStorage.setItem('cached_crops', JSON.stringify(res.data));
+        // Also update selected crop if modal is open to keep details fresh
+        if (selectedCrop) {
+          const fresh = res.data.find(c => c._id === selectedCrop._id);
+          if (fresh) setSelectedCrop(fresh);
+        }
       }
     } catch (error) {
-      // Suppress alert for background polling
-      console.log('CropPlanner background fetch error:', error.message);
+      console.log('Offline mode: Using cached crops list');
+      // If error (offline), we already have the cached data in 'crops' state from useEffect
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   };
+
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -187,6 +200,70 @@ const CropPlannerScreen = () => {
       Alert.alert('Error', err.message);
     }
   };
+
+  useEffect(() => {
+    if (selectedCrop) {
+      setUploadDay(getDaysProgress(selectedCrop));
+    }
+  }, [selectedCrop]);
+
+  const handleUploadPhoto = async (cropId) => {
+
+    const options = {
+      mediaType: 'photo',
+      includeBase64: false,
+      maxHeight: 1000,
+      maxWidth: 1000,
+      selectionLimit: 5, // Allow up to 5 photos
+    };
+
+
+    Alert.alert('Upload Crop Photo', 'Choose an option', [
+      { text: 'Camera', onPress: () => pickImage(options, 'camera', cropId) },
+      { text: 'Gallery', onPress: () => pickImage(options, 'library', cropId) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
+  const pickImage = async (options, type, cropId) => {
+    const result = type === 'camera' ? await launchCamera(options) : await launchImageLibrary(options);
+    
+    if (result.didCancel || !result.assets) return;
+
+    setUploading(true);
+    try {
+      for (const photo of result.assets) {
+        const formData = new FormData();
+        formData.append('photo', {
+          uri: photo.uri,
+          type: photo.type,
+          name: photo.fileName || `crop_day${uploadDay}_${Date.now()}.jpg`,
+        });
+
+        const res = await cropAPI.uploadPhoto(cropId, formData);
+        if (res.success) {
+          // Show individual result briefly or just a success toast
+          console.log(`Uploaded ${photo.fileName} - Result: ${res.data.analysis.diseaseName}`);
+        }
+      }
+      
+      Alert.alert('✅ Batch Upload Complete', 'All selected photos have been uploaded and analyzed.');
+      fetchCrops();
+      
+      // Update selected crop UI
+      const updatedCrops = await cropAPI.getAll();
+      if (updatedCrops.success) {
+        const freshCrop = updatedCrops.data.find(c => c._id === cropId);
+        if (freshCrop) setSelectedCrop(freshCrop);
+      }
+    } catch (err) {
+      Alert.alert('Upload Failed', err.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+
 
   const getDaysProgress = crop => {
     const start = new Date(crop.plantingDate);
@@ -427,9 +504,68 @@ const CropPlannerScreen = () => {
                       />
                     </TouchableOpacity>
                   )}
+                  ListHeaderComponent={() => (
+                    <View style={styles.healthSection}>
+                      <View style={styles.healthHeader}>
+                        <View>
+                          <Text style={styles.healthTitle}>🏥 Daily Health Monitoring</Text>
+                          <View style={styles.daySelector}>
+                            <TouchableOpacity onPress={() => setUploadDay(Math.max(1, uploadDay - 1))}>
+                              <Icon name="minus-circle-outline" size={20} color={theme.primary} />
+                            </TouchableOpacity>
+                            <Text style={styles.dayText}>Day {uploadDay}</Text>
+                            <TouchableOpacity onPress={() => setUploadDay(uploadDay + 1)}>
+                              <Icon name="plus-circle-outline" size={20} color={theme.primary} />
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                        <TouchableOpacity 
+                          style={[styles.uploadBtn, uploading && {opacity: 0.7}]} 
+                          onPress={() => handleUploadPhoto(selectedCrop._id)}
+                          disabled={uploading}>
+                          {uploading ? (
+                            <ActivityIndicator size="small" color="#fff" />
+                          ) : (
+                            <Text style={styles.uploadBtnText}>📸 Upload Photo</Text>
+                          )}
+                        </TouchableOpacity>
+                      </View>
+
+
+                      {selectedCrop.dailyPhotos && selectedCrop.dailyPhotos.length > 0 ? (
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.photoList}>
+                          {selectedCrop.dailyPhotos.map((p, i) => (
+                            <TouchableOpacity 
+                              key={i} 
+                              style={styles.photoCard}
+                              onPress={() => {
+                                Alert.alert(
+                                  `Day ${p.analysis.day || 'X'} Analysis`,
+                                  `Result: ${p.analysis.virusDetected ? `⚠️ ${p.analysis.diseaseName}` : '🌿 Healthy'}\n\nSuggestion: ${p.analysis.suggestion}`
+                                );
+                              }}>
+                              <Image source={{uri: p.imageData}} style={styles.cropImage} />
+                              <View style={[styles.analysisBadge, {backgroundColor: p.analysis.virusDetected ? theme.error : theme.success}]}>
+
+                                <Text style={styles.analysisText}>{p.analysis.virusDetected ? '⚠️ Virus' : '🌿 Healthy'}</Text>
+                              </View>
+                              <Text style={styles.photoDate}>{new Date(p.date).toLocaleDateString()}</Text>
+                            </TouchableOpacity>
+                          ))}
+                        </ScrollView>
+                      ) : (
+
+                        <Text style={styles.noPhotosText}>No photos uploaded yet. Upload a photo daily for AI health monitoring.</Text>
+                      )}
+                      
+                      <View style={styles.divider} />
+                      <Text style={styles.sectionTitle}>📅 Farming Activities</Text>
+                    </View>
+                  )}
                 />
               </>
             )}
+
           </View>
         </View>
       </Modal>
@@ -620,6 +756,104 @@ const getStyles = (theme) => StyleSheet.create({
   activityDone: {color: theme.textMuted, textDecorationLine: 'line-through'},
   activityDesc: {fontSize: FONTS.sizes.xs, color: theme.textMuted, marginTop: 2, lineHeight: 16},
   checkmark: {fontSize: 20, marginLeft: SPACING.sm},
+  // Health Section Styles
+  healthSection: {
+    marginBottom: SPACING.lg,
+    padding: SPACING.xs,
+  },
+  healthHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: SPACING.md,
+  },
+  daySelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+    backgroundColor: 'rgba(0,0,0,0.05)',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADIUS.sm,
+    alignSelf: 'flex-start',
+  },
+  dayText: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: theme.primary,
+    marginHorizontal: 10,
+  },
+  healthTitle: {
+
+    fontSize: FONTS.sizes.base,
+    fontWeight: 'bold',
+    color: theme.text,
+  },
+  uploadBtn: {
+    backgroundColor: theme.primary,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
+    borderRadius: RADIUS.md,
+  },
+  uploadBtnText: {
+    color: '#fff',
+    fontSize: FONTS.sizes.xs,
+    fontWeight: 'bold',
+  },
+  photoList: {
+    flexDirection: 'row',
+    marginBottom: SPACING.md,
+  },
+  photoCard: {
+    width: 120,
+    marginRight: SPACING.md,
+    backgroundColor: theme.surfaceLight,
+    borderRadius: RADIUS.md,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: theme.cardBorder,
+  },
+  cropImage: {
+    width: 120,
+    height: 90,
+  },
+  analysisBadge: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  analysisText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
+  photoDate: {
+    fontSize: 10,
+    color: theme.textMuted,
+    padding: 4,
+    textAlign: 'center',
+  },
+  noPhotosText: {
+    fontSize: FONTS.sizes.xs,
+    color: theme.textMuted,
+    fontStyle: 'italic',
+    marginBottom: SPACING.md,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: theme.cardBorder,
+    marginVertical: SPACING.md,
+  },
+  sectionTitle: {
+    fontSize: FONTS.sizes.base,
+    fontWeight: 'bold',
+    color: theme.text,
+    marginBottom: SPACING.sm,
+  },
 });
+
 
 export default CropPlannerScreen;

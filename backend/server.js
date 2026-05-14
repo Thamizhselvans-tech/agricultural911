@@ -8,12 +8,24 @@ const landRoutes = require('./routes/landRoutes');
 const workerRoutes = require('./routes/workerRoutes');
 const cropRoutes = require('./routes/cropRoutes');
 const expenseRoutes = require('./routes/expenseRoutes');
+const path = require('path');
+
+
 
 const app = express();
+
+// Ensure uploads directory exists
+const fs = require('fs');
+const uploadDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir);
+}
 
 // Middleware
 app.use(cors());
 app.use(express.json());
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
 
 // Routes
 app.use('/api/auth', authRoutes);
@@ -26,6 +38,7 @@ app.use('/api/expenses', expenseRoutes);
 app.get('/api/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
 });
+
 
 // Error handler
 app.use((err, req, res, next) => {
@@ -40,6 +53,8 @@ const Land = require('./models/Land');
 const Worker = require('./models/Worker');
 const Crop = require('./models/Crop');
 const Expense = require('./models/Expense');
+
+
 
 const server = http.createServer(app);
 const io = new Server(server, {
